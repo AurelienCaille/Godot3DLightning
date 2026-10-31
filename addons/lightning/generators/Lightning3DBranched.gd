@@ -85,7 +85,7 @@ func _setup_lightning():
 		var new_lightning = Lightning3D.new()
 		add_child(new_lightning)
 		lightning_nodes.append(new_lightning)
-		new_lightning.curve.get_baked_points()
+		#new_lightning.curve.get_baked_points()
 	_update_lightning()
 
 func _update_lightning():

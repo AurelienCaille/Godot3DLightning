@@ -7,7 +7,7 @@
 
 [sub_resource type="Curve3D" id="Curve3D_ea111"]
 _data = {
-"points": PackedVector3Array(0, 0, 0, 0, 0, 0, 18.995949, -3.534721, -1.011034, 0, 0, 0, 0, 0, 0, 7.7998934, -0.9897235, -6.7794304, 0, 0, 0, 0, 0, 0, 2.01082, 5.29422, -13.5134, 0, 0, 0, 0, 0, 0, 1.4805422, 2.6863797, -4.864856, 0, 0, 0, 0, 0, 0, 2.84172, -3.53472, 0.757536),
+"points": PackedVector3Array(0, 0, 0, 0, 0, 0, 18.995949, -3.534721, -1.011034, 0, 0, 0, 0, 0, 0, 7.7998934, -0.9897235, -6.7794304, 0, 0, 0, 0, 0, 0, 2.01082, 5.29422, -13.5134, 0, 0, 0, 0, 0, 0, 4.8162813, 7.009201, -1.0594139, 0, 0, 0, 0, 0, 0, 2.84172, -3.53472, 0.757536),
 "tilts": PackedFloat32Array(0, 0, 0, 0, 0)
 }
 point_count = 5
@@ -23,6 +23,8 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.18489, 0, -8.75149)
 curve = SubResource("Curve3D_ea111")
 lightning_material = ExtResource("3_3k6ek")
 lightning_curved_material = ExtResource("3_3k6ek")
+n_points = 5
+max_segments = 5
 
 [node name="CanvasLayer" type="CanvasLayer" parent="." unique_id=863682061]
 

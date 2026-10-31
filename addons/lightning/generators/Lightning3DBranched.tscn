@@ -8,10 +8,10 @@ script = ExtResource("1")
 bias = 0.336
 origin = Vector3(50, 8.678, 1)
 end = Vector3(-20, 10, 1)
-max_branches = 3
-max_deviation = 2.553
-max_branch_deviation = 2.316
-update_mode = 1
+lighnting_subdivisions = 2
+max_branches = 1
+max_deviation = 9.593
+max_branch_deviation = 9.481
 update_timeout = 0.265
 maximum_update_delta = 0.1
 

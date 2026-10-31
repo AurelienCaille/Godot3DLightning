@@ -107,14 +107,14 @@ func _create_planes_mesh():
 		var extremity : Vector3 = curve.get_point_position(index_point + 1)
 		
 		var direction : Vector3 = extremity - origin
-		var norm_direction : Vector3 = direction.normalized()
 		var distance = direction.length()
+		var norm_direction : Vector3 = direction.normalized()
 		
 		# Skip zero-length segments
 		if distance < 0.001:
 			continue
-			
 		_shared_plane_mesh.size.y = distance
+			
 		var instance = _plane_instances[active_index]
 		
 		var position3D : Vector3 = origin + norm_direction * (distance / 2.0)

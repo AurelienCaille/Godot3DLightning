@@ -89,10 +89,11 @@ mesh = SubResource("2")
 [node name="Bolt" type="Marker3D" parent="." unique_id=616806174]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.92746, 2.10816, 0)
 script = ExtResource("1")
-max_ray_length = 1.0
+max_ray_length = 0.444
+min_ray_count = 3
 max_ray_count = 3
 ray_length_variance = 0.17
-lighnting_subdivisions = 6
+lighnting_subdivisions = 2
 
 [node name="AnimationPlayer" type="AnimationPlayer" parent="." unique_id=1095002191]
 libraries/ = SubResource("AnimationLibrary_p2cr1")
