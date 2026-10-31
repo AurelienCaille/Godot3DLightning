@@ -82,7 +82,7 @@ func _physics_process(delta):
 
 func _setup_lightning():
 	for _i in range(0, max_branches+1):
-		var new_lightning = Lightning3DSimple.new()
+		var new_lightning = Lightning3D.new()
 		add_child(new_lightning)
 		lightning_nodes.append(new_lightning)
 		new_lightning.curve.get_baked_points()
