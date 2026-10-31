@@ -1,5 +1,4 @@
 @tool
-
 extends Path3D
 
 class_name Lightning3DSimple
@@ -7,108 +6,123 @@ class_name Lightning3DSimple
 @export_enum("Plane", "Curved") var lightning_mode = "Plane"
 @export var bake : bool = false: set = set_bake
 @export var lightning_material : Material = preload("res://addons/lightning/baked/Lightning3D.tres")
-@export var meshes : Array
 @export var width : float = 0.5: set = set_width
+
+@export var max_segments : int = 100 # Maximum pool size to prevent infinite growth
+
+var _mesh_instances : Array = [] # Stores RenderingServer instance RIDs
+var _shared_plane_mesh : PlaneMesh
+signal mesh_created()
 
 func _ready():
 	if curve == null:
 		curve = Curve3D.new()
 	curve_changed.connect(_on_path_curve_changed)
-		
+	
+	_setup_mesh_pool()
+	await mesh_created
 	creates_meshes()
 
+func _setup_mesh_pool():
+	_shared_plane_mesh = PlaneMesh.new()
+	if lightning_material:
+		_shared_plane_mesh.material = lightning_material
+		
+	var world = get_world_3d()
+	if not world:
+		return
+	var scenario = world.scenario
+
+	# Pre-allocate instances pool
+	for i in range(max_segments):
+		var instance = RenderingServer.instance_create()
+		RenderingServer.instance_set_scenario(instance, scenario)
+		RenderingServer.instance_set_base(instance, _shared_plane_mesh.get_rid())
+		# Start hidden and disabled until needed
+		RenderingServer.instance_set_visible(instance, false)
+		_mesh_instances.append(instance)
+	mesh_created.emit()
 
 func set_bake(_bake):
-	""" Used to force meshes creations """
 	creates_meshes()
 	
 func set_width(new_width):
 	width = new_width
 	creates_meshes()
-	
+
 func creates_meshes():
-	#Clean old meshes
-	clean_meshes()
-	
-	if not is_inside_tree():
+	if not is_inside_tree() or not is_visible_in_tree() or curve == null:
+		_hide_all_instances()
 		return
 	
-	if not is_visible_in_tree():
-		return
+	_shared_plane_mesh.size.x = width
 	
-	for index_point in curve.get_point_count():
-		if index_point +1 == curve.get_point_count():
-			return
-		
+	var point_count = curve.get_point_count()
+	var active_index = 0
+	
+	for index_point in range(point_count - 1):
+		if active_index >= _mesh_instances.size():
+			break # Exceeded pool size, consider increasing max_segments if needed
+			
 		var origin : Vector3 = curve.get_point_position(index_point)
-		var extremity : Vector3 = curve.get_point_position(index_point+1)
+		var extremity : Vector3 = curve.get_point_position(index_point + 1)
 	
 		match lightning_mode:
 			"Plane":
-				create_plane_mesh(origin, extremity)
-			
+				_update_plane_mesh_instance(_mesh_instances[active_index], origin, extremity)
+				active_index += 1
 			"Curved":
 				pass
 				
-	notify_property_list_changed()
+	# Hide any remaining unused instances from the pool
+	for i in range(active_index, _mesh_instances.size()):
+		RenderingServer.instance_set_visible(_mesh_instances[i], false)
 		
-func clean_meshes():
-	for mesh in meshes:
-		RenderingServer.mesh_clear(mesh.get_rid())
-		mesh = null
+	notify_property_list_changed()
 
-	meshes = []
-	
-func create_plane_mesh(origin : Vector3, extremity: Vector3):
-	var mesh_plane = PlaneMesh.new()
+func _update_plane_mesh_instance(instance: RID, origin : Vector3, extremity: Vector3):
 	var direction : Vector3 = extremity - origin
 	var norm_direction : Vector3 = direction.normalized()
 	var distance = direction.length()
 	
-	var mesh_size : Vector2 = Vector2(
-		width,
-		distance
-	)
-	
-	mesh_plane.size = mesh_size
+	_shared_plane_mesh.size.y = distance
 
-	# Create a visual instance (for 3D).
-	var instance = RenderingServer.instance_create()
-	# Set the scenario from the world, this ensures it
-	# appears with the same objects as the scene.
-	var world = get_world_3d()
-	var scenario = world.scenario
-	RenderingServer.instance_set_scenario(instance, scenario)
-	# Add a mesh to it.
-	# Remember, keep the reference.
-
-	var mesh = mesh_plane
-	meshes.append(mesh)
-	
-	RenderingServer.instance_set_base(instance, mesh)
-	RenderingServer.mesh_surface_set_material(mesh, 0, lightning_material.get_rid())
-	# Move the mesh around.
-	var position3D : Vector3 = origin + norm_direction * (mesh_size.y/2.0)
+	# Calculate transform
+	var position3D : Vector3 = origin + norm_direction * (distance / 2.0)
 	var xform = Transform3D(Basis(), position3D + self.global_transform.origin)
-	xform = xform.looking_at(extremity + self.global_transform.origin, Vector3.UP)
+	if distance > 0.001:
+		xform = xform.looking_at(extremity + self.global_transform.origin, Vector3.UP)
 	
 	RenderingServer.instance_set_transform(instance, xform)
+	RenderingServer.instance_set_visible(instance, true)
 
+func _hide_all_instances():
+	for instance in _mesh_instances:
+		RenderingServer.instance_set_visible(instance, false)
+
+func clean_meshes():
+	_hide_all_instances()
+
+func _exit_tree():
+	# Clean up RenderingServer RIDs when node is destroyed
+	for instance in _mesh_instances:
+		if instance.is_valid():
+			RenderingServer.free_rid(instance)
+	_mesh_instances.clear()
+	if _shared_plane_mesh:
+		_shared_plane_mesh = null
 
 func _on_path_curve_changed():
 	creates_meshes()
 
-
 func _on_Lightning3D_visibility_changed():
 	if visible:
-		creates_meshes()
+		creates_meshes() #depending on context
 	else:
 		clean_meshes()
-
 
 func _on_Lightning3D_tree_exiting():
 	clean_meshes()
 
-
-func _on_Lightning3D_tree_entered():
-	creates_meshes()
+#func _on_Lightning3D_tree_entered():
+#	creates_meshes()

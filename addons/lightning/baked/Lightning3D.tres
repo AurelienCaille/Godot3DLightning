@@ -1,4 +1,4 @@
-[gd_resource type="ShaderMaterial" load_steps=2 format=3 uid="uid://cl5whp03jqh5c"]
+[gd_resource type="ShaderMaterial" format=3 uid="uid://cl5whp03jqh5c"]
 
 [sub_resource type="Shader" id="1"]
 code = "shader_type spatial;
