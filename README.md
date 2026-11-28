@@ -15,6 +15,19 @@ https://user-images.githubusercontent.com/22189681/182612998-18a060fb-2f7f-4aaf-
 
 Generator provide various VFX effects
 
+### Branched lightning
+
+`Lightning3DBranched` caches `cached_variations` complete trunk and branch
+paths and cycles through them at the selected update interval. Changing the
+endpoints or generation settings rebuilds the cache on the next update.
+`set_origin_from_global()` and `set_end_from_global()` accept world positions;
+`origin` and `end` are local to the generator.
+
+Each `Lightning3D` uses one RenderingServer instance and a reusable mesh,
+regardless of its segment count. Plane mode builds a separate quad for each
+segment (up to `max_segments`); curved mode samples `n_points` along the path.
+Instances are freed when their nodes leave the scene tree.
+
 ## Bolt
 
 Bolt uses raycast to have "physic" collision with lightning

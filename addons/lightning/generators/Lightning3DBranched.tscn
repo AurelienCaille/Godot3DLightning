@@ -1,16 +1,19 @@
-[gd_scene load_steps=2 format=3 uid="uid://h41bbuw4c71r"]
+[gd_scene format=3 uid="uid://h41bbuw4c71r"]
 
-[ext_resource type="Script" path="res://addons/lightning/generators/Lightning3DBranched.gd" id="1"]
+[ext_resource type="Script" uid="uid://5lvh0q2m3xox" path="res://addons/lightning/generators/Lightning3DBranched.gd" id="1"]
 
-[node name="Lightning3DBranched" type="Node3D"]
+[node name="Lightning3DBranched" type="Node3D" unique_id=1935017900]
 transform = Transform3D(1, 0, 0, 0, -0.119894, -0.992787, 0, 0.992787, -0.119894, 0, 0, 0)
 script = ExtResource("1")
 bias = 0.336
 origin = Vector3(50, 8.678, 1)
 end = Vector3(-20, 10, 1)
-max_branches = 3
-max_deviation = 2.553
-max_branch_deviation = 2.316
-update_mode = 1
+lighnting_subdivisions = 2
+max_branches = 1
+max_deviation = 9.593
+max_branch_deviation = 9.481
 update_timeout = 0.265
 maximum_update_delta = 0.1
+
+[node name="Camera3D" type="Camera3D" parent="." unique_id=1779814100]
+transform = Transform3D(-0.26303038, 0.7230917, -0.6387123, 0.957828, 0.11634207, -0.26273468, -0.11567216, -0.6808837, -0.723199, -8.994982, -5.6710515, -11.456204)

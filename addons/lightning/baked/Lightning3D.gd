@@ -1,114 +1,210 @@
+## Draws a lightning effect along a [Curve3D] using one RenderingServer instance.
+## Plane mode draws individual segments; curved mode samples the baked curve.
+@icon("res://addons/lightning/icon.svg")
 @tool
-
 extends Path3D
 
-class_name Lightning3DSimple
+class_name Lightning3D
 
-@export_enum("Plane", "Curved") var lightning_mode = "Plane"
+## Selects individual plane segments or a ribbon following the baked curve.
+@export_enum("Plane", "Curved") var lightning_mode = "Plane": set = set_lightning_mode
+## Requests a mesh refresh when changed; the generated mesh is not saved.
 @export var bake : bool = false: set = set_bake
-@export var lightning_material : Material = preload("res://addons/lightning/baked/Lightning3D.tres")
-@export var meshs : Array
+## Material used for plane segments.
+@export var lightning_material : Material = load("res://addons/lightning/baked/Lightning3D.tres"):
+	set(value):
+		lightning_material = value
+		creates_meshes()
+## Material used for the curved ribbon.
+@export var lightning_curved_material : Material = load("res://addons/lightning/baked/Lightning3D.tres"):
+	set(value):
+		lightning_curved_material = value
+		creates_meshes()
+## Width of the lightning geometry in local units.
 @export var width : float = 0.5: set = set_width
+## Number of samples used along the baked curve in curved mode.
+@export var n_points : int = 20: set = set_n_points
+## Maximum number of nonzero-length segments drawn in plane mode.
+@export var max_segments : int = 100:
+	set(value):
+		max_segments = value
+		creates_meshes()
 
-func _ready():
+## RenderingServer instance owned by this node and freed on tree exit.
+var _mesh_instance : RID = RID()
+## Mesh resource reused for both rendering modes and across tree re-entry.
+var _cached_array_mesh : ArrayMesh
+## Coalesces multiple property or curve changes into one deferred rebuild.
+var _mesh_update_pending : bool = false
+
+
+## Connects curve and visibility changes and schedules the initial mesh.
+func _ready() -> void:
 	if curve == null:
 		curve = Curve3D.new()
-	curve_changed.connect(_on_path_curve_changed)
-		
-	creates_meshs()
+	if not curve_changed.is_connected(_on_path_curve_changed):
+		curve_changed.connect(_on_path_curve_changed)
+	if not visibility_changed.is_connected(_on_Lightning3D_visibility_changed):
+		visibility_changed.connect(_on_Lightning3D_visibility_changed)
+	set_notify_transform(true)
+	creates_meshes()
 
 
-func set_bake(_bake):
-	""" Used to force meshs creations """
-	creates_meshs()
-	
-func set_width(new_width):
+## Changes the rendering mode and schedules a mesh rebuild.
+func set_lightning_mode(new_mode) -> void:
+	lightning_mode = new_mode
+	creates_meshes()
+
+
+## Updates the bake property and schedules a mesh rebuild.
+func set_bake(value) -> void:
+	bake = value
+	creates_meshes()
+
+
+## Changes the lightning width and schedules a mesh rebuild.
+func set_width(new_width) -> void:
 	width = new_width
-	creates_meshs()
-	
-func creates_meshs():
-	#Clean old meshs
-	clean_meshs()
-	
+	creates_meshes()
+
+
+## Changes the curved-mode sample count and schedules a mesh rebuild.
+func set_n_points(new_n) -> void:
+	n_points = new_n
+	creates_meshes()
+
+
+## Schedules a single deferred rebuild, even if called repeatedly in one frame.
+func creates_meshes() -> void:
+	if not is_inside_tree() or _mesh_update_pending:
+		return
+	_mesh_update_pending = true
+	_rebuild_mesh.call_deferred()
+
+
+## Replaces the mesh surface while reusing the mesh and RenderingServer instance.
+func _rebuild_mesh() -> void:
+	_mesh_update_pending = false
 	if not is_inside_tree():
 		return
-	
-	if not is_visible_in_tree():
+	if not is_visible_in_tree() or curve == null:
+		_hide_all()
 		return
-	
-	for index_point in curve.get_point_count():
-		if index_point +1 == curve.get_point_count():
-			return
-		
-		var origin : Vector3 = curve.get_point_position(index_point)
-		var extremity : Vector3 = curve.get_point_position(index_point+1)
-	
-		match lightning_mode:
-			"Plane":
-				create_plane_mesh(origin, extremity)
-			
-			"Curved":
-				pass
-				
-	notify_property_list_changed()
-		
-func clean_meshs():
-	for mesh in meshs:
-		RenderingServer.mesh_clear(mesh.get_rid())
-		mesh = null
+	if not _cached_array_mesh:
+		_cached_array_mesh = ArrayMesh.new()
+	if not _mesh_instance.is_valid():
+		_mesh_instance = RenderingServer.instance_create()
+		RenderingServer.instance_set_scenario(_mesh_instance, get_world_3d().scenario)
+		RenderingServer.instance_set_base(_mesh_instance, _cached_array_mesh.get_rid())
 
-	meshs = []
-	
-func create_plane_mesh(origin : Vector3, extremity: Vector3):
-	var mesh_plane = PlaneMesh.new()
-	var direction : Vector3 = extremity - origin
-	var norm_direction : Vector3 = direction.normalized()
-	var distance = direction.length()
-	
-	var mesh_size : Vector2 = Vector2(
-		width,
-		distance
-	)
-	
-	mesh_plane.size = mesh_size
-
-	# Create a visual instance (for 3D).
-	var instance = RenderingServer.instance_create()
-	# Set the scenario from the world, this ensures it
-	# appears with the same objects as the scene.
-	var world = get_world_3d()
-	var scenario = world.scenario
-	RenderingServer.instance_set_scenario(instance, scenario)
-	# Add a mesh to it.
-	# Remember, keep the reference.
-
-	var mesh = mesh_plane
-	meshs.append(mesh)
-	
-	RenderingServer.instance_set_base(instance, mesh)
-	RenderingServer.mesh_surface_set_material(mesh, 0, lightning_material.get_rid())
-	# Move the mesh around.
-	var position3D : Vector3 = origin + norm_direction * (mesh_size.y/2.0)
-	var xform = Transform3D(Basis(), position3D + self.global_transform.origin)
-	xform = xform.looking_at(extremity + self.global_transform.origin, Vector3.UP)
-	
-	RenderingServer.instance_set_transform(instance, xform)
-
-
-func _on_path_curve_changed():
-	creates_meshs()
-
-
-func _on_Lightning3D_visibility_changed():
-	if visible:
-		creates_meshs()
+	var vertices := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	if lightning_mode == "Curved":
+		_create_curved_mesh(vertices, uvs)
 	else:
-		clean_meshs()
+		_create_planes_mesh(vertices, uvs)
+
+	_cached_array_mesh.clear_surfaces()
+	if vertices.is_empty():
+		_hide_all()
+		return
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	_cached_array_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var material := lightning_curved_material if lightning_mode == "Curved" else lightning_material
+	_cached_array_mesh.surface_set_material(0, material)
+	RenderingServer.instance_set_transform(_mesh_instance, global_transform)
+	RenderingServer.instance_set_visible(_mesh_instance, true)
 
 
-func _on_Lightning3D_tree_exiting():
-	clean_meshs()
+## Appends a textured quad between two points using an offset at each endpoint.
+## The supplied vertex and UV arrays are modified in place.
+func _append_quad(vertices: PackedVector3Array, uvs: PackedVector2Array,
+		start: Vector3, finish: Vector3, start_offset: Vector3, end_offset: Vector3) -> void:
+	vertices.append_array(PackedVector3Array([
+		start + start_offset, start - start_offset, finish + end_offset,
+		finish + end_offset, start - start_offset, finish - end_offset
+	]))
+	uvs.append_array(PackedVector2Array([
+		Vector2(0, 0), Vector2(1, 0), Vector2(0, 1),
+		Vector2(0, 1), Vector2(1, 0), Vector2(1, 1)
+	]))
 
 
-func _on_Lightning3D_tree_entered():
-	creates_meshs()
+## Appends one quad per nonzero-length path segment, up to [member max_segments].
+func _create_planes_mesh(vertices: PackedVector3Array, uvs: PackedVector2Array) -> void:
+	var count := 0
+	for i in range(curve.get_point_count() - 1):
+		if count >= maxi(max_segments, 0):
+			break
+		var start := curve.get_point_position(i)
+		var finish := curve.get_point_position(i + 1)
+		var direction := finish - start
+		if direction.length_squared() < 0.000001:
+			continue
+		direction = direction.normalized()
+		# Use a different reference for vertical segments to avoid a zero cross product.
+		var reference := Vector3.UP if absf(direction.dot(Vector3.UP)) < 0.99 else Vector3.RIGHT
+		var offset := direction.cross(reference).normalized() * (width * 0.5)
+		_append_quad(vertices, uvs, start, finish, offset, offset)
+		count += 1
+
+
+## Appends ribbon quads sampled along the baked curve using its up vectors.
+func _create_curved_mesh(vertices: PackedVector3Array, uvs: PackedVector2Array) -> void:
+	var length := curve.get_baked_length()
+	if length <= 0.0 or n_points < 2:
+		return
+	var start := curve.sample_baked(0.0)
+	var start_offset := curve.sample_baked_up_vector(0.0).normalized() * (width * 0.5)
+	for i in range(1, n_points):
+		var distance := length * float(i) / float(n_points - 1)
+		var finish := curve.sample_baked(distance)
+		var end_offset := curve.sample_baked_up_vector(distance).normalized() * (width * 0.5)
+		_append_quad(vertices, uvs, start, finish, start_offset, end_offset)
+		start = finish
+		start_offset = end_offset
+
+
+## Hides the rendering instance without releasing its reusable resources.
+func _hide_all() -> void:
+	if _mesh_instance.is_valid():
+		RenderingServer.instance_set_visible(_mesh_instance, false)
+
+
+## Hides the generated lightning; a later rebuild can show it again.
+func clean_meshes() -> void:
+	_hide_all()
+
+
+## Schedules a rebuild when the path or its curve changes.
+func _on_path_curve_changed() -> void:
+	creates_meshes()
+
+
+## Hides the instance or schedules a rebuild when tree visibility changes.
+func _on_Lightning3D_visibility_changed() -> void:
+	if is_visible_in_tree():
+		creates_meshes()
+	else:
+		_hide_all()
+
+
+## Keeps the rendering instance aligned with this node's global transform.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSFORM_CHANGED and _mesh_instance.is_valid() and is_inside_tree():
+		RenderingServer.instance_set_transform(_mesh_instance, global_transform)
+
+
+## Releases the RenderingServer instance when the node leaves the tree.
+func _exit_tree() -> void:
+	if _mesh_instance.is_valid():
+		RenderingServer.free_rid(_mesh_instance)
+		_mesh_instance = RID()
+
+
+## Schedules the mesh to be restored when the node enters the tree.
+func _enter_tree() -> void:
+	creates_meshes()
