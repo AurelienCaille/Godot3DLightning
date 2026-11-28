@@ -1,216 +1,210 @@
+## Draws a lightning effect along a [Curve3D] using one RenderingServer instance.
+## Plane mode draws individual segments; curved mode samples the baked curve.
 @icon("res://addons/lightning/icon.svg")
 @tool
 extends Path3D
 
 class_name Lightning3D
 
+## Selects individual plane segments or a ribbon following the baked curve.
 @export_enum("Plane", "Curved") var lightning_mode = "Plane": set = set_lightning_mode
+## Requests a mesh refresh when changed; the generated mesh is not saved.
 @export var bake : bool = false: set = set_bake
-@export var lightning_material : Material = load("res://addons/lightning/baked/Lightning3D.tres")
-@export var lightning_curved_material : Material = load("res://addons/lightning/baked/Lightning3D.tres")
+## Material used for plane segments.
+@export var lightning_material : Material = load("res://addons/lightning/baked/Lightning3D.tres"):
+	set(value):
+		lightning_material = value
+		creates_meshes()
+## Material used for the curved ribbon.
+@export var lightning_curved_material : Material = load("res://addons/lightning/baked/Lightning3D.tres"):
+	set(value):
+		lightning_curved_material = value
+		creates_meshes()
+## Width of the lightning geometry in local units.
 @export var width : float = 0.5: set = set_width
+## Number of samples used along the baked curve in curved mode.
 @export var n_points : int = 20: set = set_n_points
-@export var max_segments : int = 100 # Maximum pool size for plane mode segments
+## Maximum number of nonzero-length segments drawn in plane mode.
+@export var max_segments : int = 100:
+	set(value):
+		max_segments = value
+		creates_meshes()
 
-# Plane mode pool variables
-var _plane_instances : Array = []
-var _shared_plane_mesh : PlaneMesh
-
-# Curved mode variables
-var _curved_instance : RID = RID()
+## RenderingServer instance owned by this node and freed on tree exit.
+var _mesh_instance : RID = RID()
+## Mesh resource reused for both rendering modes and across tree re-entry.
 var _cached_array_mesh : ArrayMesh
+## Coalesces multiple property or curve changes into one deferred rebuild.
+var _mesh_update_pending : bool = false
 
-func _ready():
+
+## Connects curve and visibility changes and schedules the initial mesh.
+func _ready() -> void:
 	if curve == null:
 		curve = Curve3D.new()
 	if not curve_changed.is_connected(_on_path_curve_changed):
 		curve_changed.connect(_on_path_curve_changed)
-		
-	_setup_pools()
+	if not visibility_changed.is_connected(_on_Lightning3D_visibility_changed):
+		visibility_changed.connect(_on_Lightning3D_visibility_changed)
+	set_notify_transform(true)
 	creates_meshes()
 
-func set_lightning_mode(new_mode):
+
+## Changes the rendering mode and schedules a mesh rebuild.
+func set_lightning_mode(new_mode) -> void:
 	lightning_mode = new_mode
 	creates_meshes()
 
-func set_bake(_bake):
+
+## Updates the bake property and schedules a mesh rebuild.
+func set_bake(value) -> void:
+	bake = value
 	creates_meshes()
-	
-func set_width(new_width):
+
+
+## Changes the lightning width and schedules a mesh rebuild.
+func set_width(new_width) -> void:
 	width = new_width
 	creates_meshes()
 
-func set_n_points(new_n):
+
+## Changes the curved-mode sample count and schedules a mesh rebuild.
+func set_n_points(new_n) -> void:
 	n_points = new_n
 	creates_meshes()
 
-func _setup_pools():
-	var world = get_world_3d()
-	if not world:
+
+## Schedules a single deferred rebuild, even if called repeatedly in one frame.
+func creates_meshes() -> void:
+	if not is_inside_tree() or _mesh_update_pending:
 		return
-	var scenario = world.scenario
+	_mesh_update_pending = true
+	_rebuild_mesh.call_deferred()
 
-	# Setup Shared Plane Mesh & Pool
-	if not _shared_plane_mesh:
-		_shared_plane_mesh = PlaneMesh.new()
-		if lightning_material:
-			_shared_plane_mesh.material = lightning_material
 
-	if _plane_instances.is_empty():
-		for i in range(max_segments):
-			var instance = RenderingServer.instance_create()
-			RenderingServer.instance_set_scenario(instance, scenario)
-			RenderingServer.instance_set_base(instance, _shared_plane_mesh.get_rid())
-			RenderingServer.instance_set_visible(instance, false)
-			_plane_instances.append(instance)
-
-	# Setup Curved Mesh Instance
-	if not _curved_instance.is_valid():
-		_cached_array_mesh = ArrayMesh.new()
-		_curved_instance = RenderingServer.instance_create()
-		RenderingServer.instance_set_scenario(_curved_instance, scenario)
-		RenderingServer.instance_set_visible(_curved_instance, false)
-
-func creates_meshes():
-	if not is_inside_tree() or not is_visible_in_tree() or curve == null:
+## Replaces the mesh surface while reusing the mesh and RenderingServer instance.
+func _rebuild_mesh() -> void:
+	_mesh_update_pending = false
+	if not is_inside_tree():
+		return
+	if not is_visible_in_tree() or curve == null:
 		_hide_all()
 		return
-		
-	_setup_pools()
+	if not _cached_array_mesh:
+		_cached_array_mesh = ArrayMesh.new()
+	if not _mesh_instance.is_valid():
+		_mesh_instance = RenderingServer.instance_create()
+		RenderingServer.instance_set_scenario(_mesh_instance, get_world_3d().scenario)
+		RenderingServer.instance_set_base(_mesh_instance, _cached_array_mesh.get_rid())
 
-	match lightning_mode:
-		"Plane":
-			_hide_curved_instance()
-			_create_planes_mesh()
-		"Curved":
-			_hide_plane_instances()
-			_create_curved_mesh()
-			
-	notify_property_list_changed()
-
-func _create_planes_mesh():
-	var point_count = curve.get_point_count()
-	if point_count < 2:
-		_hide_plane_instances()
-		return
-
-	_shared_plane_mesh.size.x = width
-	if lightning_material:
-		RenderingServer.mesh_surface_set_material(_shared_plane_mesh.get_rid(), 0, lightning_material.get_rid())
-
-	var active_index = 0
-	for index_point in range(point_count - 1):
-		if active_index >= _plane_instances.size():
-			break
-			
-		var origin : Vector3 = curve.get_point_position(index_point)
-		var extremity : Vector3 = curve.get_point_position(index_point + 1)
-		
-		var direction : Vector3 = extremity - origin
-		var distance = direction.length()
-		var norm_direction : Vector3 = direction.normalized()
-		
-		# Skip zero-length segments
-		if distance < 0.001:
-			continue
-		_shared_plane_mesh.size.y = distance
-			
-		var instance = _plane_instances[active_index]
-		
-		var position3D : Vector3 = origin + norm_direction * (distance / 2.0)
-		var xform = Transform3D(Basis(), position3D + self.global_transform.origin)
-		xform = xform.looking_at(extremity + self.global_transform.origin, Vector3.UP)
-		
-		RenderingServer.instance_set_transform(instance, xform)
-		RenderingServer.instance_set_visible(instance, true)
-		active_index += 1
-
-	# Hide remaining unused pool instances
-	for i in range(active_index, _plane_instances.size()):
-		RenderingServer.instance_set_visible(_plane_instances[i], false)
-
-func _create_curved_mesh():
-	var curve_length : float = curve.get_baked_length()
-	if curve_length <= 0.0 or n_points < 2:
-		_hide_curved_instance()
-		return
-
-	var points = []
-	for i in range(n_points):
-		var distance_along_curve = curve_length / float(n_points - 1) * float(i)
-		var point : Vector3 = curve.sample_baked(distance_along_curve)
-		var point_up : Vector3 = curve.sample_baked_up_vector(distance_along_curve)
-		
-		point_up = point_up.normalized() * (width / 2.0)
-		points.append([point, point_up])
-
-	var verts = PackedVector3Array()
-	var uvs = PackedVector2Array()
-
-	for i in range(points.size() - 1):
-		var point_info = points[i]
-		var point_next_info = points[i + 1]
-		
-		var p1 = point_info[0] + point_info[1]
-		var p2 = point_info[0] - point_info[1]
-		var p3 = point_next_info[0] + point_next_info[1]
-		var p4 = point_next_info[0] - point_next_info[1]
-		
-		verts.append_array(PackedVector3Array([p1, p2, p3]))
-		verts.append_array(PackedVector3Array([p3, p2, p4]))
-
-	for i in range(verts.size()):
-		uvs.append(Vector2(float(i) / float(verts.size()), float(i) / float(verts.size())))
-
-	var arr = []
-	arr.resize(Mesh.ARRAY_MAX)
-	arr[Mesh.ARRAY_VERTEX] = verts
-	arr[Mesh.ARRAY_TEX_UV] = uvs
+	var vertices := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	if lightning_mode == "Curved":
+		_create_curved_mesh(vertices, uvs)
+	else:
+		_create_planes_mesh(vertices, uvs)
 
 	_cached_array_mesh.clear_surfaces()
-	if verts.size() > 0:
-		_cached_array_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-		if lightning_curved_material:
-			_cached_array_mesh.surface_set_material(0, lightning_curved_material)
+	if vertices.is_empty():
+		_hide_all()
+		return
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	_cached_array_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var material := lightning_curved_material if lightning_mode == "Curved" else lightning_material
+	_cached_array_mesh.surface_set_material(0, material)
+	RenderingServer.instance_set_transform(_mesh_instance, global_transform)
+	RenderingServer.instance_set_visible(_mesh_instance, true)
 
-	RenderingServer.instance_set_base(_curved_instance, _cached_array_mesh.get_rid())
-	RenderingServer.instance_set_transform(_curved_instance, Transform3D(Basis(), self.global_transform.origin))
-	RenderingServer.instance_set_visible(_curved_instance, true)
 
-func _hide_plane_instances():
-	for instance in _plane_instances:
-		if instance.is_valid():
-			RenderingServer.instance_set_visible(instance, false)
+## Appends a textured quad between two points using an offset at each endpoint.
+## The supplied vertex and UV arrays are modified in place.
+func _append_quad(vertices: PackedVector3Array, uvs: PackedVector2Array,
+		start: Vector3, finish: Vector3, start_offset: Vector3, end_offset: Vector3) -> void:
+	vertices.append_array(PackedVector3Array([
+		start + start_offset, start - start_offset, finish + end_offset,
+		finish + end_offset, start - start_offset, finish - end_offset
+	]))
+	uvs.append_array(PackedVector2Array([
+		Vector2(0, 0), Vector2(1, 0), Vector2(0, 1),
+		Vector2(0, 1), Vector2(1, 0), Vector2(1, 1)
+	]))
 
-func _hide_curved_instance():
-	if _curved_instance.is_valid():
-		RenderingServer.instance_set_visible(_curved_instance, false)
 
-func _hide_all():
-	_hide_plane_instances()
-	_hide_curved_instance()
+## Appends one quad per nonzero-length path segment, up to [member max_segments].
+func _create_planes_mesh(vertices: PackedVector3Array, uvs: PackedVector2Array) -> void:
+	var count := 0
+	for i in range(curve.get_point_count() - 1):
+		if count >= maxi(max_segments, 0):
+			break
+		var start := curve.get_point_position(i)
+		var finish := curve.get_point_position(i + 1)
+		var direction := finish - start
+		if direction.length_squared() < 0.000001:
+			continue
+		direction = direction.normalized()
+		# Use a different reference for vertical segments to avoid a zero cross product.
+		var reference := Vector3.UP if absf(direction.dot(Vector3.UP)) < 0.99 else Vector3.RIGHT
+		var offset := direction.cross(reference).normalized() * (width * 0.5)
+		_append_quad(vertices, uvs, start, finish, offset, offset)
+		count += 1
 
-func clean_meshes():
+
+## Appends ribbon quads sampled along the baked curve using its up vectors.
+func _create_curved_mesh(vertices: PackedVector3Array, uvs: PackedVector2Array) -> void:
+	var length := curve.get_baked_length()
+	if length <= 0.0 or n_points < 2:
+		return
+	var start := curve.sample_baked(0.0)
+	var start_offset := curve.sample_baked_up_vector(0.0).normalized() * (width * 0.5)
+	for i in range(1, n_points):
+		var distance := length * float(i) / float(n_points - 1)
+		var finish := curve.sample_baked(distance)
+		var end_offset := curve.sample_baked_up_vector(distance).normalized() * (width * 0.5)
+		_append_quad(vertices, uvs, start, finish, start_offset, end_offset)
+		start = finish
+		start_offset = end_offset
+
+
+## Hides the rendering instance without releasing its reusable resources.
+func _hide_all() -> void:
+	if _mesh_instance.is_valid():
+		RenderingServer.instance_set_visible(_mesh_instance, false)
+
+
+## Hides the generated lightning; a later rebuild can show it again.
+func clean_meshes() -> void:
 	_hide_all()
 
-func _on_path_curve_changed():
+
+## Schedules a rebuild when the path or its curve changes.
+func _on_path_curve_changed() -> void:
 	creates_meshes()
 
-func _on_Lightning3D_visibility_changed():
-	if visible:
+
+## Hides the instance or schedules a rebuild when tree visibility changes.
+func _on_Lightning3D_visibility_changed() -> void:
+	if is_visible_in_tree():
 		creates_meshes()
 	else:
-		clean_meshes()
+		_hide_all()
 
+
+## Keeps the rendering instance aligned with this node's global transform.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSFORM_CHANGED and _mesh_instance.is_valid() and is_inside_tree():
+		RenderingServer.instance_set_transform(_mesh_instance, global_transform)
+
+
+## Releases the RenderingServer instance when the node leaves the tree.
 func _exit_tree() -> void:
-	for instance in _plane_instances:
-		if instance.is_valid():
-			RenderingServer.free_rid(instance)
-	_plane_instances.clear()
+	if _mesh_instance.is_valid():
+		RenderingServer.free_rid(_mesh_instance)
+		_mesh_instance = RID()
 
-	if _curved_instance.is_valid():
-		RenderingServer.free_rid(_curved_instance)
-		_curved_instance = RID()
 
+## Schedules the mesh to be restored when the node enters the tree.
 func _enter_tree() -> void:
 	creates_meshes()

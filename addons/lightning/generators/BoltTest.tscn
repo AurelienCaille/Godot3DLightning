@@ -3,9 +3,21 @@
 [ext_resource type="Script" uid="uid://c1jwui0plxqg2" path="res://addons/lightning/generators/LightningBolt.gd" id="1"]
 
 [sub_resource type="BoxShape3D" id="1"]
-size = Vector3(4.60376, 0.306608, 4.37666)
+size = Vector3(2.3271484, 0.306608, 2.109375)
 
 [sub_resource type="BoxMesh" id="2"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_vua71"]
+albedo_color = Color(0.581033, 0.58103293, 0.5810329, 1)
+metallic = 1.0
+roughness = 0.34
+anisotropy_enabled = true
+anisotropy = 0.9
+
+[sub_resource type="SphereMesh" id="SphereMesh_njfss"]
+material = SubResource("StandardMaterial3D_vua71")
+radius = 0.25
+height = 0.5
 
 [sub_resource type="Animation" id="4"]
 resource_name = "Default"
@@ -48,6 +60,7 @@ _data = {
 [node name="Node3D" type="Node3D" unique_id=1890770050]
 
 [node name="StaticBody3D" type="StaticBody3D" parent="." unique_id=983276790]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.9133852, 0, 0)
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="StaticBody3D" unique_id=968390206]
 shape = SubResource("1")
@@ -57,7 +70,7 @@ transform = Transform3D(2.31885, 0, 0, 0, 0.157269, 0, 0, 0, 2.18504, 0, 0, 0)
 mesh = SubResource("2")
 
 [node name="StaticBody2" type="StaticBody3D" parent="." unique_id=1936886243]
-transform = Transform3D(-4.37114e-08, -1, 0, 1, -4.37114e-08, 0, 0, 0, 1, -2.46197, 2.10252, 0)
+transform = Transform3D(-4.37114e-08, -1, 0, 1, -4.37114e-08, 0, 0, 0, 1, -0.920053, 2.10252, 0)
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="StaticBody2" unique_id=802340600]
 shape = SubResource("1")
@@ -67,7 +80,7 @@ transform = Transform3D(2.31885, 0, 0, 0, 0.157269, 0, 0, 0, 2.18504, 0, 0, 0)
 mesh = SubResource("2")
 
 [node name="StaticBody3" type="StaticBody3D" parent="." unique_id=1487162103]
-transform = Transform3D(-4.37114e-08, 0, -1, 0, 1, 0, 1, 0, -4.37114e-08, 4.53841, 0, -0.0618068)
+transform = Transform3D(-4.37114e-08, 0, -1, 0, 1, 0, 1, 0, -4.37114e-08, 5.6919093, -2.8328528, -0.0618068)
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="StaticBody3" unique_id=619999201]
 shape = SubResource("1")
@@ -77,7 +90,7 @@ transform = Transform3D(2.31885, 0, 0, 0, 0.157269, 0, 0, 0, 2.18504, 0, 0, 0)
 mesh = SubResource("2")
 
 [node name="StaticBody4" type="StaticBody3D" parent="." unique_id=1803362731]
-transform = Transform3D(1.91069e-15, 4.37114e-08, -1, 1, -4.37114e-08, 0, -4.37114e-08, -1, -4.37114e-08, 4.53841, 2.10252, -2.52378)
+transform = Transform3D(1.91069e-15, 4.37114e-08, -1, 1, -4.37114e-08, 0, -4.37114e-08, -1, -4.37114e-08, 4.53841, 2.10252, -5.805869)
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="StaticBody4" unique_id=1169185372]
 shape = SubResource("1")
@@ -89,11 +102,14 @@ mesh = SubResource("2")
 [node name="Bolt" type="Marker3D" parent="." unique_id=616806174]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.92746, 2.10816, 0)
 script = ExtResource("1")
-max_ray_length = 0.444
-min_ray_count = 3
+max_ray_length = 5.0
+min_ray_count = 5
 max_ray_count = 3
-ray_length_variance = 0.17
-lighnting_subdivisions = 2
+ray_length_variance = 0.0
+lighnting_subdivisions = 3
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Bolt" unique_id=547422731]
+mesh = SubResource("SphereMesh_njfss")
 
 [node name="AnimationPlayer" type="AnimationPlayer" parent="." unique_id=1095002191]
 libraries/ = SubResource("AnimationLibrary_p2cr1")

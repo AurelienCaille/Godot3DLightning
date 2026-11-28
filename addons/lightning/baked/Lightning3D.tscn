@@ -8,7 +8,3 @@
 curve = SubResource("Curve3D_nmbox")
 script = ExtResource("1")
 width = 0.6
-
-[connection signal="tree_entered" from="." to="." method="_on_Lightning3D_tree_entered"]
-[connection signal="tree_exiting" from="." to="." method="_on_Lightning3D_tree_exiting"]
-[connection signal="visibility_changed" from="." to="." method="_on_Lightning3D_visibility_changed"]

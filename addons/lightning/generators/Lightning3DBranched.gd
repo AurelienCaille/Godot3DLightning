@@ -1,168 +1,198 @@
-#Branched lightning generator, creates several simple lightning_curves 
+## Generates a trunk and branches from cached lightning variations.
 extends Node3D
 class_name Lightning3DBranched
 
-enum UPDATE_MODE{
+## Selects whether variation changes are timed on process or physics frames.
+enum UPDATE_MODE {
 	ON_TIMEOUT,
 	ON_PROCESS,
 	ON_PHYSICS
 }
 
-@export var bias : float = 0.5 #Controls at what point the lightning will branch # (float, 0.0, 1.0)
+## Earliest branch start as a fraction of the eligible trunk point indices.
+@export var bias : float = 0.5
+## If true, branches end near [member end]; otherwise they spread outward.
+@export var branches_to_end: bool = true
+## Trunk start in the generator's local coordinates.
+@export var origin: Vector3 = Vector3(0, 0, 0)
+## Trunk end in the generator's local coordinates.
+@export var end: Vector3 = Vector3(0, 10, 0)
+## Number of subdivisions in each generated trunk and branch.
+@export var lighnting_subdivisions : int = 10
+## Number of branches generated in addition to the trunk.
+@export var max_branches : int = 5
+## Maximum random offset along each axis for interior trunk points.
+@export var max_deviation : float = 1.0
+## Maximum random offset along each axis for interior branch points and, when
+## [member branches_to_end] is true, for branch endpoints near [member end].
+@export var max_branch_deviation : float = 1.0
+## Selects the update loop and interval used to cycle cached variations.
+@export var update_mode: UPDATE_MODE = UPDATE_MODE.ON_TIMEOUT
+## Seconds between variations in [constant UPDATE_MODE.ON_TIMEOUT] mode.
+@export var update_timeout : float = 0.1
+## Seconds between variations in process or physics update mode.
+@export var maximum_update_delta : float = 1.0
+## Number of complete trunk-and-branch variations to generate and cycle through.
+@export_range(1, 128, 1) var cached_variations : int = 16
 
-@export var branches_to_end: bool = true #If true, the lightning will branch to the origin of the line
-
-@export var origin: Vector3 = Vector3(0,0,0) #The origin point of the lightning
-
-@export var end: Vector3 = Vector3(0,10,0) #The end point of the lightning
-
-@export var lighnting_subdivisions : int = 10 #The number of subdivisions of the lightning # (int, 2, 100)
-
-@export var max_branches : int = 5 #The maximum number of branches # (int, 0, 100)
-
-@export var max_deviation : float = 1.0 #The maximum deviation of the lightning # (float, 0.0, 10.0)
-
-@export var max_branch_deviation : float = 1.0 #The maximum deviation of the lightning's branches # (float, 0.0, 10.0)
-
-@export var update_mode: UPDATE_MODE = UPDATE_MODE.ON_TIMEOUT #The update mode of the lightning
-
-@export var update_timeout : float = 0.1 #The update timeout of the lightning # (float, 0.01, 10.0)
-
-@export var maximum_update_delta : float = 1.0 #The maximum delta cumulative before update # (float, 0.01, 100.0 )
-
+## Current variation, keyed by "main" for the trunk and integers for branches.
 var lightning_curves : Dictionary = {}
+## Child [Lightning3D] nodes displaying the current trunk and branches.
 var lightning_nodes : Array = []
-var increments : float = 0.0
-var timer : SceneTreeTimer = null
+## Elapsed time since the last scheduled variation update.
 var cumulative_delta : float = 0.0
+## Generated variation dictionaries reused until generation parameters change.
+var _branch_cache : Array = []
+## Generation parameters used to detect when the cache must be rebuilt.
+var _cache_parameters : Array = []
+## Index of the next cached variation to display.
+var _cache_index : int = 0
 
 
-func _init(init_lightning_subdivisions = 10, 
-	init_max_deviation = 1.0, 
-	init_max_branches = 5,
-	init_max_branch_deviation = 1.0,
-	init_bias = 0.7, 
-	init_update_mode = UPDATE_MODE.ON_PROCESS):
-	self.lighnting_subdivisions = init_lightning_subdivisions
-	self.max_deviation = init_max_deviation
-	self.max_branches = init_max_branches
-	self.max_branch_deviation = init_max_branch_deviation
-	self.bias = init_bias
-	self.update_mode = init_update_mode
+## Initializes the generation settings when creating a generator in code.
+func _init(init_lightning_subdivisions = 10,
+		init_max_deviation = 1.0,
+		init_max_branches = 5,
+		init_max_branch_deviation = 1.0,
+		init_bias = 0.7,
+		init_update_mode = UPDATE_MODE.ON_PROCESS):
+	lighnting_subdivisions = init_lightning_subdivisions
+	max_deviation = init_max_deviation
+	max_branches = init_max_branches
+	max_branch_deviation = init_max_branch_deviation
+	bias = init_bias
+	update_mode = init_update_mode
 
 
-func _timer_update() -> void:
-	timer = get_tree().create_timer(update_timeout)
-	timer.timeout.connect(_timer_update)
-	_update()	
-	
+## Generates and displays the initial variation.
+func _ready() -> void:
+	_update()
 
-func _ready():
+
+## Advances timeout and process-mode updates on process frames.
+func _process(delta: float) -> void:
 	if update_mode == UPDATE_MODE.ON_TIMEOUT:
-		_timer_update()
-	_setup_lightning()
+		_advance(delta, update_timeout)
+	elif update_mode == UPDATE_MODE.ON_PROCESS:
+		_advance(delta, maximum_update_delta)
 
 
-func _process(delta):
-	if update_mode == UPDATE_MODE.ON_PROCESS:
-		cumulative_delta += delta
-		if cumulative_delta > maximum_update_delta:
-			cumulative_delta = 0.0
-			_update()
-	_update_lightning()
-
-
-func _physics_process(delta):
+## Advances physics-mode updates on physics frames.
+func _physics_process(delta: float) -> void:
 	if update_mode == UPDATE_MODE.ON_PHYSICS:
-		cumulative_delta += delta
-		if cumulative_delta > maximum_update_delta:
-			cumulative_delta = 0.0
-			_update()
+		_advance(delta, maximum_update_delta)
 
 
-func _setup_lightning():
-	for _i in range(0, max_branches+1):
-		var new_lightning = Lightning3D.new()
-		add_child(new_lightning)
-		lightning_nodes.append(new_lightning)
-		#new_lightning.curve.get_baked_points()
-	_update_lightning()
+## Accumulates elapsed time and selects another variation after the interval.
+func _advance(delta: float, interval: float) -> void:
+	cumulative_delta += delta
+	if cumulative_delta >= maxf(interval, 0.001):
+		cumulative_delta = 0.0
+		_update()
 
-func _update_lightning():
-	for lightning in lightning_nodes:
-		lightning.visible = false
-	var i = 0
-	lightning_nodes.shuffle()
-	for key in lightning_curves.keys():
-		if i > lightning_nodes.size():
-			break
-		var current = lightning_nodes[i]
-		current.curve.clear_points()
-		current.visible = true
-		#lightning_curves[key].invert()
-		for point in lightning_curves[key]:
-			current.curve.add_point(point)
-		i += 1
-#Create a vector3 array to store the points of the path for lightning, adding randomness to the points
-func _create_lightning_points(local_origin, local_end, local_deviation) -> Array:
-	var points : Array = []
-	var point : Vector3 = local_origin
-	var direction : Vector3 = local_origin.direction_to(local_end)
-	var distance : float = local_origin.distance_to(local_end)
-	increments = distance / lighnting_subdivisions
-	points.append(point)
-	point = point + direction * increments
-	for _i in range(1, lighnting_subdivisions):
-		point = point + direction * increments
+
+## Adjusts the child path count to match the trunk and configured branches.
+func _sync_lightning_nodes() -> void:
+	var desired := maxi(max_branches, 0) + 1
+	while lightning_nodes.size() < desired:
+		var lightning := Lightning3D.new()
+		lightning_nodes.append(lightning)
+		add_child(lightning)
+	while lightning_nodes.size() > desired:
+		var lightning: Lightning3D = lightning_nodes.pop_back()
+		lightning.queue_free()
+
+
+## Assigns the current variation's points to the child path curves.
+func _update_lightning() -> void:
+	if not is_inside_tree():
+		return
+	_sync_lightning_nodes()
+	var index := 0
+	for points in lightning_curves.values():
+		var new_curve := Curve3D.new()
+		for point in points:
+			new_curve.add_point(point)
+		lightning_nodes[index].curve = new_curve
+		index += 1
+
+
+## Builds points between local endpoints with random offsets on interior points.
+func _create_lightning_points(local_origin: Vector3, local_end: Vector3, local_deviation: float) -> Array:
+	var points := [local_origin]
+	var subdivisions := maxi(lighnting_subdivisions, 1)
+	var deviation := maxf(local_deviation, 0.0)
+	for i in range(1, subdivisions):
+		var point := local_origin.lerp(local_end, float(i) / float(subdivisions))
 		point += Vector3(
-			randf_range(-local_deviation, local_deviation),
-			randf_range(-local_deviation, local_deviation), 
-			randf_range(-local_deviation, local_deviation)
-			)
+			randf_range(-deviation, deviation),
+			randf_range(-deviation, deviation),
+			randf_range(-deviation, deviation))
 		points.append(point)
-	points.pop_back()
 	points.append(local_end)
 	return points
 
-#Create branches for the lightning
-func _create_branches(main_path) -> void:
-	var branch_count : int = max_branches#ceil(randf_range(0, max_branches))
-	var endpoint
-	for i in range(0, branch_count):
-		var start_index : int = clamp(randf_range(bias*(main_path.size()), main_path.size()), 0, main_path.size()-1)
-		var local_end : Vector3 = Vector3(randf_range(-0.5,0.5), randf_range(-0.5,0.5), randf_range(-0.5,0.5))
+
+## Adds branch point arrays to [param curves], attached to points on [param main_path].
+func _create_branches(main_path: Array, curves: Dictionary) -> void:
+	var branch_deviation := maxf(max_branch_deviation, 0.0)
+	var main_distance := origin.distance_to(end)
+	for i in range(maxi(max_branches, 0)):
+		var last_index := main_path.size() - 2
+		var first_index := clampi(int(clampf(bias, 0.0, 1.0) * last_index), 0, last_index)
+		var start_index := randi_range(first_index, last_index)
+		var endpoint: Vector3
 		if branches_to_end:
-			endpoint = end + Vector3(randf_range(-max_branch_deviation, max_branch_deviation), randf_range(-max_branch_deviation, max_branch_deviation), randf_range(-max_branch_deviation, max_branch_deviation))
+			endpoint = end + Vector3(
+				randf_range(-branch_deviation, branch_deviation),
+				randf_range(-branch_deviation, branch_deviation),
+				randf_range(-branch_deviation, branch_deviation))
 		else:
-			#endpoint = main_path[start_index]+local_end * (increments*lighnting_subdivisions)
-			endpoint = main_path[start_index]+ (local_end * (increments * randf_range(lighnting_subdivisions*0.55,lighnting_subdivisions*0.95)))
-		var branch_path : Array = _create_lightning_points(
-			main_path[start_index],
-			endpoint,
-			max_branch_deviation)
+			var direction := Vector3(randf_range(-0.5, 0.5), randf_range(-0.5, 0.5), randf_range(-0.5, 0.5))
+			endpoint = main_path[start_index] + direction * main_distance * randf_range(0.55, 0.95)
+		var branch_path := _create_lightning_points(main_path[start_index], endpoint, branch_deviation)
+		# Keep branch paths ordered from their endpoint back to the trunk.
 		branch_path.reverse()
-		lightning_curves[i] = branch_path
+		curves[i] = branch_path
 
+
+## Rebuilds the cache if generation settings changed, then displays its next entry.
 func _update() -> void:
-	var main_path : Array = _create_lightning_points(end, origin, max_deviation)
-	main_path.reverse()
-	lightning_curves.clear()
-	lightning_curves["main"] = main_path
-	_create_branches(main_path)
+	var parameters := [origin, end, lighnting_subdivisions, max_branches, max_deviation,
+		max_branch_deviation, bias, branches_to_end, cached_variations]
+	if parameters != _cache_parameters or _branch_cache.is_empty():
+		_cache_parameters = parameters
+		_branch_cache.clear()
+		for i in range(clampi(cached_variations, 1, 128)):
+			var main_path := _create_lightning_points(origin, end, max_deviation)
+			var curves := {"main": main_path}
+			_create_branches(main_path, curves)
+			_branch_cache.append(curves)
+		_cache_index = 0
+	lightning_curves = _branch_cache[_cache_index]
+	_cache_index = (_cache_index + 1) % _branch_cache.size()
+	_update_lightning()
 
-func set_origin(origin : Vector3):
-	self.origin = origin
-	_update()
 
-func set_end(end : Vector3):
-	self.end = end
-	_update()
+## Sets the local trunk origin and immediately refreshes the variations.
+func set_origin(value: Vector3) -> void:
+	if origin != value:
+		origin = value
+		_update()
 
-func set_origin_from_global(global_origin : Vector3):
-	self.origin = to_local(global_origin)
-	_update()
 
-func set_end_from_global(global_end : Vector3):
-	self.end = to_local(global_end)
-	_update()
+## Sets the local trunk endpoint and immediately refreshes the variations.
+func set_end(value: Vector3) -> void:
+	if end != value:
+		end = value
+		_update()
 
+
+## Converts a world-space position to the local trunk origin and refreshes it.
+func set_origin_from_global(global_origin: Vector3) -> void:
+	set_origin(to_local(global_origin))
+
+
+## Converts a world-space position to the local trunk endpoint and refreshes it.
+func set_end_from_global(global_end: Vector3) -> void:
+	set_end(to_local(global_end))
