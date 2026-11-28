@@ -2,12 +2,13 @@
 
 [ext_resource type="PackedScene" uid="uid://cwybaemylrmun" path="res://addons/lightning/baked/Lightning3D.tscn" id="1"]
 [ext_resource type="Script" uid="uid://bs2l6hu5hhdkt" path="res://addons/lightning/baked/test.gd" id="2"]
+[ext_resource type="Environment" path="res://default_env.tres" id="2_6jnij"]
 [ext_resource type="PackedScene" uid="uid://h41bbuw4c71r" path="res://addons/lightning/generators/Lightning3DBranched.tscn" id="3"]
 [ext_resource type="Material" uid="uid://cl5whp03jqh5c" path="res://addons/lightning/baked/Lightning3D.tres" id="3_3k6ek"]
 
 [sub_resource type="Curve3D" id="Curve3D_ea111"]
 _data = {
-"points": PackedVector3Array(0, 0, 0, 0, 0, 0, 18.995949, -3.534721, -1.011034, 0, 0, 0, 0, 0, 0, 7.7998934, -0.9897235, -6.7794304, 0, 0, 0, 0, 0, 0, 2.01082, 5.29422, -13.5134, 0, 0, 0, 0, 0, 0, 4.8162813, 7.009201, -1.0594139, 0, 0, 0, 0, 0, 0, 2.84172, -3.53472, 0.757536),
+"points": PackedVector3Array(0, 0, 0, 0, 0, 0, 18.995949, -3.534721, -1.011034, 0, 0, 0, 0, 0, 0, 34.43475, -0.98972446, -16.135227, 0, 0, 0, 0, 0, 0, 2.01082, 5.29422, -13.5134, 0, 0, 0, 0, 0, 0, 4.8162813, 7.009201, -1.0594139, 0, 0, 0, 0, 0, 0, -6.894188, -3.53472, 0.75753593),
 "tilts": PackedFloat32Array(0, 0, 0, 0, 0)
 }
 point_count = 5
@@ -18,13 +19,17 @@ script = ExtResource("2")
 [node name="Camera3D" type="Camera3D" parent="." unique_id=301184959]
 transform = Transform3D(0.199351, -0.415174, 0.887632, 0, 0.905813, 0.423678, -0.979928, -0.0844605, 0.180575, 26.7157, 15.0899, 8.07141)
 
+[node name="WorldEnvironment" type="WorldEnvironment" parent="Camera3D" unique_id=224774949]
+environment = ExtResource("2_6jnij")
+
 [node name="Lightning3D" parent="." unique_id=824928457 instance=ExtResource("1")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.18489, 0, -8.75149)
 curve = SubResource("Curve3D_ea111")
+lightning_mode = "Curved"
 lightning_material = ExtResource("3_3k6ek")
 lightning_curved_material = ExtResource("3_3k6ek")
-n_points = 5
-max_segments = 5
+n_points = 8
+max_segments = 9
 
 [node name="CanvasLayer" type="CanvasLayer" parent="." unique_id=863682061]
 

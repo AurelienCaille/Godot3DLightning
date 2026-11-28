@@ -1,8 +1,9 @@
-[gd_resource type="Environment" load_steps=2 format=2]
-
-[sub_resource type="Sky" id=1]
+[gd_resource type="Environment" format=3 uid="uid://b6v1w6613ccbb"]
 
 [resource]
-background_mode = 2
-background_sky = SubResource( 1 )
 glow_enabled = true
+glow_levels/1 = 5.27
+glow_levels/4 = 1.55
+glow_levels/6 = 6.25
+glow_bloom = 0.09
+glow_blend_mode = 0
